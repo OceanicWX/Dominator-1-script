@@ -582,3 +582,161 @@ fadeOut.Completed:Connect(function()
     _G.DeltaNoticeLoaded = nil
 end)
 
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local model = Workspace:FindFirstChild("SpawnedStormInterceptor")
+local driveUI = CoreGui:FindFirstChild("DominatorDriveUI")
+if not model or not driveUI then return end
+
+local deployBtn = nil
+for _, obj in ipairs(driveUI:GetDescendants()) do
+	if obj:IsA("TextButton") and (obj.Text == "DEPLOY" or obj.Text == "DEPLOYED") then
+		deployBtn = obj
+		break
+	end
+end
+
+local primaryPart = model.PrimaryPart
+if not primaryPart then
+	for _, obj in ipairs(model:GetDescendants()) do
+		if obj:IsA("BasePart") then
+			if obj.Name == "HumanoidRootPart" or string.find(string.lower(obj.Name), "chassis") or string.find(string.lower(obj.Name), "floor") then
+				primaryPart = obj
+				break
+			end
+		end
+	end
+end
+if not primaryPart then
+	primaryPart = model:FindFirstChildOfClass("BasePart")
+end
+if not primaryPart then return end
+
+local driveAttachment = primaryPart:FindFirstChild("DriveAttachment") or Instance.new("Attachment", primaryPart)
+driveAttachment.WorldPosition = primaryPart.AssemblyCenterOfMass
+
+local linearVel = primaryPart:FindFirstChild("VehicleEngine")
+if linearVel then
+	linearVel.RelativeTo = Enum.ActuatorRelativeTo.World
+	linearVel.ForceLimitsEnabled = true
+	linearVel.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+	linearVel.MaxAxesForce = Vector3.new(600000, 0, 600000)
+end
+
+local uprightLock = Instance.new("AlignOrientation")
+uprightLock.Name = "AntiPitchLock"
+uprightLock.Mode = Enum.OrientationAlignmentMode.OneAttachment
+uprightLock.Attachment0 = driveAttachment
+uprightLock.RigidityEnabled = false
+uprightLock.MaxTorque = 1000000
+uprightLock.Responsiveness = 40
+uprightLock.PrimaryAxisOnly = true
+uprightLock.PrimaryAxis = Vector3.new(0, 1, 0)
+uprightLock.CFrame = CFrame.new()
+uprightLock.Parent = primaryPart
+
+local function isWheelObject(obj)
+	local current = obj
+	while current and current ~= model do
+		local lowerName = string.lower(current.Name)
+		if lowerName == "wheel" or lowerName == "wheels" or string.find(lowerName, "wheel") then
+			return true
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+local wheelParts = {}
+for _, part in ipairs(model:GetDescendants()) do
+	if part:IsA("BasePart") and isWheelObject(part) then
+		table.insert(wheelParts, part)
+	end
+end
+
+local wheelWelds = {}
+for _, weld in ipairs(model:GetDescendants()) do
+	if weld:IsA("WeldConstraint") or weld:IsA("Weld") or weld:IsA("Motor6D") then
+		if (weld.Part0 and isWheelObject(weld.Part0)) or (weld.Part1 and isWheelObject(weld.Part1)) then
+			table.insert(wheelWelds, {instance = weld, p0 = weld.Part0, p1 = weld.Part1})
+		end
+	end
+end
+
+local isCustomDeployed = false
+local isTweening = false
+local savedWheelCFrames = {}
+
+if deployBtn then
+	deployBtn.MouseButton1Click:Connect(function()
+		if isTweening then return end
+		isTweening = true
+
+		if not isCustomDeployed then
+			uprightLock.Enabled = false
+
+			savedWheelCFrames = {}
+			for _, wp in ipairs(wheelParts) do
+				savedWheelCFrames[wp] = wp.CFrame
+			end
+
+			for _, wData in ipairs(wheelWelds) do
+				wData.instance.Part0 = nil
+				wData.instance.Part1 = nil
+			end
+
+			for _, wp in ipairs(wheelParts) do
+				wp.Anchored = true
+				wp.CFrame = savedWheelCFrames[wp]
+			end
+
+			local elapsed = 0
+			while elapsed < 3.05 do
+				for _, wp in ipairs(wheelParts) do
+					if savedWheelCFrames[wp] then
+						wp.Anchored = true
+						wp.CFrame = savedWheelCFrames[wp]
+					end
+				end
+				elapsed = elapsed + task.wait()
+			end
+
+			isCustomDeployed = true
+		else
+			for _, wp in ipairs(wheelParts) do
+				if savedWheelCFrames[wp] then
+					wp.Anchored = true
+					wp.CFrame = savedWheelCFrames[wp]
+				end
+			end
+
+			local elapsed = 0
+			while elapsed < 4.05 do
+				for _, wp in ipairs(wheelParts) do
+					if savedWheelCFrames[wp] then
+						wp.Anchored = true
+						wp.CFrame = savedWheelCFrames[wp]
+					end
+				end
+				elapsed = elapsed + task.wait()
+			end
+
+			for _, wData in ipairs(wheelWelds) do
+				wData.instance.Part0 = wData.p0
+				wData.instance.Part1 = wData.p1
+			end
+
+			for _, wp in ipairs(wheelParts) do
+				wp.Anchored = false
+			end
+
+			uprightLock.Enabled = true
+			isCustomDeployed = false
+		end
+
+		isTweening = false
+	end)
+end
+
