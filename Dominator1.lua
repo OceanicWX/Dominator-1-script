@@ -557,6 +557,7 @@ _G.DominatorShared = sharedData
 if getgenv then
 	getgenv()._DominatorShared = sharedData
 end
+
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 
@@ -963,6 +964,7 @@ sharedData.btnCabin = btnCabin
 sharedData.speedText = speedText
 sharedData.setGlobalUIVisibility = setGlobalUIVisibility
 sharedData.restoreExternalGuis = restoreExternalGuis
+
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
