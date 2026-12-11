@@ -151,6 +151,20 @@ for _, desc in ipairs(container:GetDescendants()) do
 			table.insert(neonParts, desc)
 		end
 	end
+	if desc.Name == "Bolts" then
+		for _, child in ipairs(desc:GetDescendants()) do
+			if child.Name == "2" then
+				if child:IsA("BasePart") or child:IsA("Decal") or child:IsA("Texture") then
+					child.Transparency = 1
+				end
+				for _, sub in ipairs(child:GetDescendants()) do
+					if sub:IsA("BasePart") or sub:IsA("Decal") or sub:IsA("Texture") then
+						sub.Transparency = 1
+					end
+				end
+			end
+		end
+	end
 end
 
 container.Parent = Workspace
@@ -164,15 +178,62 @@ end)
 local forwardOffset = 15
 local spawnXZ = rootPart.Position + (rootPart.CFrame.LookVector * forwardOffset)
 
-local rayOrigin = Vector3.new(spawnXZ.X, rootPart.Position.Y + 50, spawnXZ.Z)
-local rayDirection = Vector3.new(0, -500, 0)
-
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.FilterDescendantsInstances = {character, container}
+rayParams.IgnoreWater = true
 
-local rayResult = Workspace:Raycast(rayOrigin, rayDirection, rayParams)
-local groundY = rayResult and rayResult.Position.Y or (rootPart.Position.Y - 3)
+local function getPlayerStandingFloor()
+	local footY = rootPart.Position.Y - (rootPart.Size.Y * 0.5) - humanoid.HipHeight
+	local filter = {character, container}
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+
+	for _ = 1, 15 do
+		params.FilterDescendantsInstances = filter
+		local hit = Workspace:Raycast(rootPart.Position, Vector3.new(0, -20, 0), params)
+		if not hit then break end
+		local inst = hit.Instance
+		if inst and inst:IsA("BasePart") and (not inst.CanCollide or inst.Transparency >= 0.95) then
+			table.insert(filter, inst)
+		else
+			return hit.Position.Y, inst
+		end
+	end
+	return footY, nil
+end
+
+local function raycastFromStandingFloor(origin, direction)
+	local footY, floorInst = getPlayerStandingFloor()
+	local filter = {character, container}
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+
+	for _ = 1, 20 do
+		params.FilterDescendantsInstances = filter
+		local hit = Workspace:Raycast(origin, direction, params)
+		if not hit then break end
+		local inst = hit.Instance
+		if inst and inst:IsA("BasePart") and (not inst.CanCollide or inst.Transparency >= 0.95) then
+			table.insert(filter, inst)
+		elseif floorInst and inst and inst:IsA("BasePart") and hit.Position.Y > (footY + 0.35) and inst ~= floorInst then
+			table.insert(filter, inst)
+		else
+			return hit
+		end
+	end
+
+	if footY then
+		return { Position = Vector3.new(origin.X, footY, origin.Z), Instance = floorInst }
+	end
+	return nil
+end
+
+local footY = getPlayerStandingFloor()
+local solidHit = raycastFromStandingFloor(Vector3.new(spawnXZ.X, rootPart.Position.Y + 15, spawnXZ.Z), Vector3.new(0, -100, 0))
+local groundY = (solidHit and solidHit.Position.Y) or footY
 
 local lookAngle = math.atan2(-rootPart.CFrame.LookVector.X, -rootPart.CFrame.LookVector.Z)
 local yawOffsetDeg = 90
@@ -456,6 +517,8 @@ local sharedData = {
 	driveSeatSpecs = driveSeatSpecs,
 	dSeatSpecs = dSeatSpecs,
 	rayParams = rayParams,
+	getPlayerStandingFloor = getPlayerStandingFloor,
+	raycastFromStandingFloor = raycastFromStandingFloor,
 	groundY = groundY,
 	targetRotation = targetRotation,
 	vehicleOriginCF = vehicleOriginCF,
@@ -636,31 +699,37 @@ local stateRef = _G.D1DriveStateRef
 
 local uiHidden = false
 local hiddenExternalGuis = {}
-local engineSessionId = 0
+local engineSeqToken = 0
 
-local function playEngineStartup()
-	engineSessionId = engineSessionId + 1
-	local mySession = engineSessionId
-	if idleSound then idleSound:Stop() end
+local function stopEngineAudio()
+	engineSeqToken = engineSeqToken + 1
+	if startupSound then
+		startupSound:Stop()
+	end
+	if idleSound then
+		idleSound:Stop()
+	end
+end
+
+local function startEngineAudio()
+	if sharedData.engineOff or not sharedData.isDriverSeated then
+		return
+	end
+	engineSeqToken = engineSeqToken + 1
+	local token = engineSeqToken
 	if startupSound then
 		startupSound:Stop()
 		startupSound.TimePosition = 0
 		startupSound:Play()
 	end
 	task.delay(0.5, function()
-		if engineSessionId == mySession and sharedData.isDriverSeated and not sharedData.engineOff then
-			if idleSound then
-				idleSound.PlaybackSpeed = 0.85
+		if engineSeqToken == token and sharedData.isDriverSeated and not sharedData.engineOff then
+			if idleSound and not idleSound.IsPlaying then
+				idleSound.TimePosition = 0
 				idleSound:Play()
 			end
 		end
 	end)
-end
-
-local function stopEngineAudio()
-	engineSessionId = engineSessionId + 1
-	if startupSound then startupSound:Stop() end
-	if idleSound then idleSound:Stop() end
 end
 
 local function restoreExternalGuis()
@@ -717,9 +786,7 @@ btnEngineToggle.MouseButton1Click:Connect(function()
 	else
 		btnEngineToggle.Text = "ENG ON"
 		btnEngineToggle.BackgroundColor3 = Color3.fromRGB(20, 100, 20)
-		if sharedData.isDriverSeated then
-			playEngineStartup()
-		end
+		startEngineAudio()
 	end
 end)
 
@@ -753,7 +820,6 @@ bindDriveBtn(btnRight, "right", nil, Color3.fromRGB(245, 245, 245))
 bindDriveBtn(btnBrake, "brake", Color3.fromRGB(255, 100, 100), Color3.fromRGB(220, 60, 60))
 
 local createdDriveSeats = {}
-local seatPartEntries = {}
 
 local function setupIsolatedSeat(spec, seatName, isDriver)
 	local isSeated = false
@@ -768,17 +834,10 @@ local function setupIsolatedSeat(spec, seatName, isDriver)
 		math.max(spec.size.Z, 2)
 	)
 	targetSeat.CFrame = spec.cframe
-	targetSeat.BrickColor = BrickColor.new("Dark stone grey")
-	targetSeat.Material = Enum.Material.SmoothPlastic
-	targetSeat.Transparency = 0.25
+	targetSeat.Transparency = 1
 	targetSeat.Anchored = true
 	targetSeat.CanCollide = false
 	targetSeat.Parent = spec.parent
-
-	table.insert(seatPartEntries, {
-		part = targetSeat,
-		relCF = sharedData.vehicleOriginCF:ToObjectSpace(targetSeat.CFrame)
-	})
 
 	local function exitSeat()
 		if not isSeated then return end
@@ -836,9 +895,7 @@ local function setupIsolatedSeat(spec, seatName, isDriver)
 			if isDriver then
 				sharedData.isDriverSeated = true
 				screenGui.Enabled = true
-				if not sharedData.engineOff then
-					playEngineStartup()
-				end
+				startEngineAudio()
 			end
 
 			jumpConnection = humanoid:GetPropertyChangedSignal("Jump"):Connect(function()
@@ -900,7 +957,6 @@ for _, desc in ipairs(container:GetDescendants()) do
 	end
 end
 
-sharedData.seatPartEntries = seatPartEntries
 sharedData.screenGui = screenGui
 sharedData.btnDeploy = btnDeploy
 sharedData.btnLights = btnLights
@@ -925,6 +981,8 @@ local container = sharedData.container
 local allBaseParts = sharedData.allBaseParts
 local neonParts = sharedData.neonParts
 local rayParams = sharedData.rayParams
+local getPlayerStandingFloor = sharedData.getPlayerStandingFloor
+local raycastFromStandingFloor = sharedData.raycastFromStandingFloor
 local groundY = sharedData.groundY
 local targetRotation = sharedData.targetRotation
 local vehicleOriginCF = sharedData.vehicleOriginCF
@@ -1117,7 +1175,7 @@ local function sampleFourCornerTerrain(flatOriginCF)
 
 	for key, offset in pairs(localCorners) do
 		local worldOrigin = flatOriginCF:PointToWorldSpace(offset)
-		local res = Workspace:Raycast(worldOrigin, Vector3.new(0, -35, 0), rayParams)
+		local res = raycastFromStandingFloor(worldOrigin, Vector3.new(0, -35, 0))
 		if res then
 			hits[key] = res.Position.Y
 			sumY = sumY + res.Position.Y
@@ -1560,6 +1618,9 @@ if deleteTool then
 	table.insert(runtimeConnections, delConn)
 end
 
+
+
+
 local Workspace = game:GetService("Workspace")
 
 local sharedData = (getgenv and getgenv()._DominatorShared) or _G.DominatorShared
@@ -1588,3 +1649,82 @@ if container then
 		end
 	end
 end
+
+
+
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local oldScreenGui = CoreGui:FindFirstChild("OceanicWatermarkUI")
+if oldScreenGui then oldScreenGui:Destroy() end
+
+local fontCounts, colorCounts = {}, {}
+for _, v in ipairs(playerGui:GetDescendants()) do
+	if (v:IsA("TextLabel") or v:IsA("TextButton") or v:IsA("TextBox")) and v.Visible and v.Text ~= "" then
+		local face = v.FontFace
+		local fKey = face.Family .. "|" .. tostring(face.Weight) .. "|" .. tostring(face.Style)
+		if not fontCounts[fKey] then fontCounts[fKey] = { count = 0, face = face } end
+		fontCounts[fKey].count += 1
+
+		local c = v.TextColor3
+		local cKey = string.format("%.2f,%.2f,%.2f", c.R, c.G, c.B)
+		if not colorCounts[cKey] then colorCounts[cKey] = { count = 0, color = c } end
+		colorCounts[cKey].count += 1
+	end
+end
+
+local bestFont, maxF = Font.fromEnum(Enum.Font.SourceSansBold), 0
+for _, data in pairs(fontCounts) do
+	if data.count > maxF then maxF, bestFont = data.count, data.face end
+end
+
+local bestColor, maxC = Color3.fromRGB(245, 245, 245), 0
+for _, data in pairs(colorCounts) do
+	if data.count > maxC then maxC, bestColor = data.count, data.color end
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "OceanicWatermarkUI"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = CoreGui
+
+local mainFrame = Instance.new("Frame", screenGui)
+mainFrame.Size = UDim2.new(0, 500, 0, 50)
+mainFrame.Position = UDim2.new(0.5, -250, 1, -70)
+mainFrame.BackgroundTransparency = 1
+
+local subText = Instance.new("TextLabel", mainFrame)
+subText.Size = UDim2.new(1, 0, 0, 18)
+subText.Position = UDim2.new(0, 0, 0, 4)
+subText.BackgroundTransparency = 1
+subText.Text = "Also get me verified on Scriptblox so I can get these out faster!"
+subText.TextColor3 = bestColor
+subText.FontFace = bestFont
+subText.TextSize = 12
+subText.TextStrokeTransparency = 0.5
+
+local creditText = Instance.new("TextLabel", mainFrame)
+creditText.Size = UDim2.new(1, 0, 0, 24)
+creditText.Position = UDim2.new(0, 0, 0, 22)
+creditText.BackgroundTransparency = 1
+creditText.Text = "Script made by Oceanic"
+creditText.TextColor3 = bestColor
+creditText.FontFace = bestFont
+creditText.TextSize = 16
+creditText.TextStrokeTransparency = 0.5
+
+task.delay(5, function()
+	if not screenGui or not screenGui.Parent then return end
+	local info = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(subText, info, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	local lastTween = TweenService:Create(creditText, info, { TextTransparency = 1, TextStrokeTransparency = 1 })
+	lastTween:Play()
+	lastTween.Completed:Wait()
+	if screenGui and screenGui.Parent then screenGui:Destroy() end
+end)
