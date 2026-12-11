@@ -1636,6 +1636,8 @@ task.delay(5, function()
 	if screenGui and screenGui.Parent then screenGui:Destroy() end
 end)
 
+
+
 local Workspace = game:GetService("Workspace")
 
 local sharedData = (getgenv and getgenv()._DominatorShared) or _G.DominatorShared
