@@ -1618,9 +1618,6 @@ if deleteTool then
 	table.insert(runtimeConnections, delConn)
 end
 
-
-
-
 local Workspace = game:GetService("Workspace")
 
 local sharedData = (getgenv and getgenv()._DominatorShared) or _G.DominatorShared
@@ -1649,9 +1646,6 @@ if container then
 		end
 	end
 end
-
-
-
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
