@@ -1635,3 +1635,32 @@ task.delay(5, function()
 	lastTween.Completed:Wait()
 	if screenGui and screenGui.Parent then screenGui:Destroy() end
 end)
+
+local Workspace = game:GetService("Workspace")
+
+local sharedData = (getgenv and getgenv()._DominatorShared) or _G.DominatorShared
+local container = (sharedData and sharedData.container) or Workspace:FindFirstChild("SpawnedVehicle_97188597374642")
+
+if container then
+	for _, desc in ipairs(container:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if desc.Name == "CustomIsolatedSeat" or string.sub(desc.Name, 1, 20) == "CustomPassengerSeat_" then
+				desc.Transparency = 1
+			end
+		end
+		if desc.Name == "Bolts" then
+			for _, child in ipairs(desc:GetDescendants()) do
+				if child.Name == "2" then
+					if child:IsA("BasePart") or child:IsA("Decal") or child:IsA("Texture") then
+						child.Transparency = 1
+					end
+					for _, sub in ipairs(child:GetDescendants()) do
+						if sub:IsA("BasePart") or sub:IsA("Decal") or sub:IsA("Texture") then
+							sub.Transparency = 1
+						end
+					end
+				end
+			end
+		end
+	end
+end
